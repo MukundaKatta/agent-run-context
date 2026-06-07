@@ -369,3 +369,52 @@ def test_repr_contains_model():
     ctx = RunContext(model="my-model")
     r = repr(ctx)
     assert "my-model" in r
+
+
+# ---------------------------------------------------------------------------
+# Additional serialisation coverage
+# ---------------------------------------------------------------------------
+
+
+def test_to_dict_serialises_tool_call_contents():
+    ctx = RunContext()
+    ctx.record_tool_call("search", args={"q": "cats"}, result="ok")
+    ctx.record_tool_call("calc", error="boom")
+    d = ctx.to_dict()
+    assert d["tool_calls"][0] == {
+        "tool_name": "search",
+        "args": {"q": "cats"},
+        "result": "ok",
+        "error": None,
+    }
+    assert d["tool_calls"][1]["error"] == "boom"
+    assert d["tool_calls"][1]["result"] is None
+
+
+def test_from_dict_preserves_tool_call_outcomes():
+    ctx = RunContext()
+    ctx.record_tool_call("a", result="ok")
+    ctx.record_tool_call("b", error="fail")
+    ctx.finish()
+
+    ctx2 = RunContext.from_dict(ctx.to_dict())
+    assert ctx2.tool_call_count == 2
+    assert len(ctx2.succeeded_tool_calls) == 1
+    assert len(ctx2.failed_tool_calls) == 1
+    assert ctx2.failed_tool_calls[0].tool_name == "b"
+
+
+def test_from_dict_unfinished_roundtrip():
+    ctx = RunContext(run_id="r3")
+    ctx.set_input("hi")
+    # not finished
+    ctx2 = RunContext.from_dict(ctx.to_dict())
+    assert ctx2.run_id == "r3"
+    assert ctx2.input == "hi"
+    assert ctx2.is_finished is False
+    assert ctx2.duration_ms is None
+
+
+def test_total_tokens_zero_on_init():
+    ctx = RunContext()
+    assert ctx.total_tokens == 0
